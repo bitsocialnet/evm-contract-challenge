@@ -450,6 +450,28 @@ describe("evmContractChallenge", () => {
     expect(getEnsAddress).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Bot.BSO", "bot.bso"],
+    ["cafe\u0301.bso", "café.bso"]
+  ])("looks up %s at the normalized .bso registry node", async (authorAddress, normalizedName) => {
+    const readContract = vi.fn(async ({ args }: { args: readonly unknown[] }) =>
+      args[0] === namehash(normalizedName) ? account.address : "0x0000000000000000000000000000000000000000"
+    );
+    const result = await executeChallenge({
+      publication: createPublication({ authorAddress }),
+      mockClient: createClient({
+        readContract,
+        call: async () => ({ data: HIGH_BALANCE_DATA })
+      })
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(readContract).toHaveBeenCalledWith(expect.objectContaining({
+      functionName: "addr",
+      args: [namehash(normalizedName)]
+    }));
+  });
+
   it("throws for missing required options", async () => {
     const mockClient = createClient({
       verifyMessage,

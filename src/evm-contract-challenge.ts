@@ -400,8 +400,9 @@ const verifyAuthorNameAddress = async (
   props: SharedVerifyProps
 ): Promise<string | undefined> => {
   const authorAddress = props.publication.author.address;
-  const isBso = authorAddress.endsWith(".bso");
-  if (!isBso && !authorAddress.toLowerCase().endsWith(".eth")) {
+  const lowercaseAddress = authorAddress.toLowerCase();
+  const isBso = lowercaseAddress.endsWith(".bso");
+  if (!isBso && !lowercaseAddress.endsWith(".eth")) {
     return "Author address is not a .bso/.eth domain";
   }
 
@@ -411,14 +412,15 @@ const verifyAuthorNameAddress = async (
   // Return lookup errors so the caller can evaluate the remaining wallet sources.
   let ownerOfAddress: HexAddress | null | undefined;
   try {
+    const name = normalize(authorAddress);
     ownerOfAddress = isBso
       ? await viemClient.readContract({
           address: BSO_REGISTRY_ADDRESS,
           abi: BSO_ADDRESS_ABI,
           functionName: "addr",
-          args: [namehash(authorAddress)]
+          args: [namehash(name)]
         })
-      : await viemClient.getEnsAddress?.({ name: normalize(authorAddress) });
+      : await viemClient.getEnsAddress?.({ name });
   } catch (e) {
     // Trimmed for the author as well as the log: viem's full message repeats the RPC URL.
     const safeMessage = toLogSafeMessage(e, props.rpcUrls);
