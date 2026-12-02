@@ -4,13 +4,14 @@ An automatic challenge for `@pkcprotocol/pkc-js` communities that verifies an au
 
 ## How it works
 
-When an author publishes to a community with this challenge enabled, the community node calls a read-only smart contract method with the author's wallet address as the argument and compares the return value against a configured condition (e.g. `>1000`). The challenge tries three sources for the wallet address:
+When an author publishes to a community with this challenge enabled, the community node calls a read-only smart contract method with the author's wallet address as the argument and compares the return value against a configured condition (e.g. `>1000`). There are two sources for the wallet address, and only the first is enabled:
 
 1. **Wallet address** — the `author.wallets[chainTicker]` address, verified with a [BSIP-22](https://github.com/bitsocialnet/BSIPs/blob/master/BSIPS/bsip-22.md) wallet proof (see [Wallet proofs](#wallet-proofs))
-2. **ENS/BSO domain** — if the author's address is a `.eth` or `.bso` domain, it resolves to an on-chain address
-3. **NFT avatar** — currently **disabled**. The avatar proof is signed over `author.address` with a legacy `plebbit-` separator, and there is no BSIP for avatar proofs yet (BSIP-22 covers wallets only). The code stays in the repository and will be re-enabled once a BSIP defines the proof ([BSIP discussion](https://github.com/bitsocialnet/BSIPs/issues/40), [tracking issue](https://github.com/bitsocialnet/evm-contract-challenge/issues/11)).
+2. **NFT avatar** — currently **disabled**. The avatar proof is signed over `author.address` with a legacy `plebbit-` separator, and there is no BSIP for avatar proofs yet (BSIP-22 covers wallets only). The code stays in the repository and will be re-enabled once a BSIP defines the proof ([BSIP discussion](https://github.com/bitsocialnet/BSIPs/issues/40), [tracking issue](https://github.com/bitsocialnet/evm-contract-challenge/issues/11)).
 
-If any source produces a wallet that passes the contract call condition, the challenge succeeds. No user interaction is required.
+If a source produces a wallet that passes the contract call condition, the challenge succeeds. No user interaction is required.
+
+An author name is not a source. Up to 0.3.0, an author with a `.eth` or `.bso` name could pass through the address that name had in ENS. `.bso` names have left ENS ([BSIP-13](https://bsips.bitsocial.net/bsip-13)), and a name's owner can point it at a wallet they do not hold, so the address proves nothing about the author. Authors who passed that way must add a wallet with a BSIP-22 proof to `author.wallets`.
 
 ## Wallet proofs
 
@@ -25,9 +26,9 @@ The wallet source follows [BSIP-22, Author Wallet Proofs](https://github.com/bit
 - `timestamp` is the entry's `timestamp`, an unquoted integer. It may be at most 300 seconds ahead of the community node's clock.
 - The field order is fixed and there is no whitespace. Build the string by concatenation, not with a serializer whose key order you have not confirmed.
 
-Verification is stateless and needs no RPC: there is no "newest timestamp wins" and nothing is stored per wallet or per author. A signature with `v` other than 27 or 28, or with `s` in the upper half of the curve order, is rejected. A wallet entry with a `signature.type` other than `eip191` is unproven and does not satisfy this challenge, but it does not reject the publication: the ENS source can still pass.
+Verification is stateless and needs no RPC: there is no "newest timestamp wins" and nothing is stored per wallet or per author. A signature with `v` other than 27 or 28, or with `s` in the upper half of the curve order, is rejected. A wallet entry with a `signature.type` other than `eip191` is unproven and does not satisfy this challenge. Unlike an invalid entry, it does not by itself reject the publication: an unproven entry for another chain does not stop a proven `author.wallets[chainTicker]` from passing.
 
-A publication whose `author.wallets` contains an **invalid** entry, for any chain, is rejected outright, as BSIP-22 requires of a community. It does not fall through to the ENS source, and the reason names the chain ticker of the failing entry. A proof counts only when the signature of the publication that carries it is valid too, which pkc-js checks before the challenge runs. The `address` of an `eip191` entry must be `0x` followed by 40 hex digits, not a name. An entry of another type is unproven before its address is looked at, so it may use another chain's address format. Every entry, whatever its type, must still have the shape `{ address: string, timestamp: integer, signature: { signature: string, type: string } }`, or it is invalid.
+A publication whose `author.wallets` contains an **invalid** entry, for any chain, is rejected outright, as BSIP-22 requires of a community. It does not fall through to another source, and the reason names the chain ticker of the failing entry. A proof counts only when the signature of the publication that carries it is valid too, which pkc-js checks before the challenge runs. The `address` of an `eip191` entry must be `0x` followed by 40 hex digits, not a name. An entry of another type is unproven before its address is looked at, so it may use another chain's address format. Every entry, whatever its type, must still have the shape `{ address: string, timestamp: integer, signature: { signature: string, type: string } }`, or it is invalid.
 
 Proofs signed with the old `plebbit-author-wallet` or `pkc-author-wallet` separators, over `author.address`, or without `walletAddress` are not accepted. Authors re-sign.
 
@@ -240,7 +241,7 @@ pkc-js additionally rejects an option name that no option above declares, and an
 
 The challenge writes only to the `log` pkc-js passes it, which pkc-js tags with the community's `publicKey`, the publication's `signature` and the `challengeIndex`. Lines are returned by `pkc.getLogs` and the `getLogs` RPC method, so an owner can look up why a publication was rejected.
 
-- `log.error`: a failed contract call, a failed ENS lookup, and rejected challenge settings.
+- `log.error`: a failed contract call and rejected challenge settings.
 - `log.trace`: an invalid or unproven wallet proof, and the final rejection with every source's reason. Shown only when `DEBUG` enables trace.
 
 A publication that passes logs nothing. Every client of the node's RPC server can read these lines, so they carry addresses and reasons only: no publication content, no option values other than the contract address, the chain and, in a settings rejection, the rejected value, and never `rpcUrls`. Errors are cut to their first line and any configured RPC URL left in them is masked as `<rpcUrl>`.

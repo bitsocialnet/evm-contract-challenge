@@ -26,7 +26,6 @@ import {
   scroll,
   zksync
 } from "viem/chains";
-import { normalize } from "viem/ens";
 import { toPrintableToken, verifyWalletProof } from "./wallet-proof.js";
 import type {
   ChallengeFileInput,
@@ -179,9 +178,9 @@ const createTransport = (urls: string[]): Transport =>
 
 // Clients are cached per (chainTicker, rpcUrls) rather than built per call. fallback(..., {rank: true})
 // starts a background interval that pings every endpoint to reorder them and is never torn down, and a
-// single challenge attempt builds a client for the wallet check, the ENS check, the NFT check and each
-// contract call. Without this cache every publish would leak several permanent timers, each polling the
-// owner's RPC endpoints for the life of the node.
+// single challenge attempt builds a client for the wallet check, the NFT check and each contract call.
+// Without this cache every publish would leak several permanent timers, each polling the owner's RPC
+// endpoints for the life of the node.
 const viemClientCache = new Map<string, PublicClient>();
 
 // Test seam: the cache is keyed by config, so nothing invalidates it within a process. Tests that swap
@@ -222,25 +221,9 @@ const createViemClient = (
   }
 
   return getCachedViemClient(
-    `call\n${normalizeChainTicker(chainTicker)}\n${urls.join(",")}`,
+    `${normalizeChainTicker(chainTicker)}\n${urls.join(",")}`,
     () =>
       createPublicClient({ chain, transport: createTransport(urls) })
-  );
-};
-
-// ENS names live on Ethereum mainnet, so a .eth/.bso lookup resolves there whatever chain the contract
-// call targets. The community's own rpcUrls are reused only when they already point at mainnet;
-// otherwise this falls back to viem's built-in mainnet RPC, which is shared and rate-limited. Without
-// an explicit chain viem refuses the lookup outright ("client chain not configured").
-const createEnsViemClient = (
-  rpcUrls: string | undefined,
-  chainTicker: string
-): PublicClient => {
-  const urls =
-    getChainFromTicker(chainTicker)?.id === mainnet.id ? parseRpcUrls(rpcUrls) : [];
-
-  return getCachedViemClient(`ens\n${urls.join(",")}`, () =>
-    createPublicClient({ chain: mainnet, transport: createTransport(urls) })
   );
 };
 
@@ -260,14 +243,15 @@ const toLogSafeMessage = (value: unknown, rpcUrls: string | undefined): string =
   for (const url of urlsLongestFirst) {
     firstLine = firstLine.split(url).join("<rpcUrl>");
   }
-  // Bounded because the message can quote author input, such as a crafted name viem fails to normalize.
+  // Bounded because the message can quote text from outside, such as an RPC endpoint's error reply.
   return firstLine.length > LOG_SAFE_MESSAGE_MAX_LENGTH
     ? `${firstLine.slice(0, LOG_SAFE_MESSAGE_MAX_LENGTH)}...`
     : firstLine;
 };
 
-// A source can fail while a later one passes, and a publication that passes logs nothing, so the
-// verifiers collect their lines here and getChallenge writes them only when it rejects.
+// A publication that passes logs nothing, and with more than one source an earlier one can fail while a
+// later one passes (today only the wallet source runs, the NFT source is disabled). So the verifiers
+// collect their lines here and getChallenge writes them only when it rejects.
 interface Diagnostic {
   level: "error" | "trace";
   line: string;
@@ -299,17 +283,6 @@ const publicationFieldNames = [
   "communityEdit"
 ] as const;
 
-const isEthAliasDomain = (address: string): boolean => {
-  const lowerAddress = address.toLowerCase();
-  return lowerAddress.endsWith(".eth") || lowerAddress.endsWith(".bso");
-};
-
-const normalizeEthAliasDomain = (address: string): string => {
-  return address.toLowerCase().endsWith(".bso")
-    ? `${address.slice(0, -4)}.eth`
-    : address;
-};
-
 const derivePublicationFromChallengeRequest = (
   challengeRequestMessage: GetChallengeArgsInput["challengeRequestMessage"]
 ): PublicationWithCommunityAuthorFromDecryptedChallengeRequest => {
@@ -324,7 +297,7 @@ const derivePublicationFromChallengeRequest = (
 };
 
 // BSIP-22, community acceptance: a publication whose author.wallets contains an invalid entry, for any
-// chain, is rejected outright. It must not fall through to the ENS source, and the community cannot
+// chain, is rejected outright. It must not fall through to another source, and the community cannot
 // drop the entry and accept the rest, because author is covered by the author's signature. An unknown
 // entry is not a ground for rejection.
 const findInvalidWalletEntry = async (
@@ -386,58 +359,6 @@ const verifyAuthorWalletAddress = async (
     // BSIP-22 accepts any letter case, but viem refuses to ABI-encode a mixed-case address whose
     // checksum is wrong, so the contract call gets the lowercase form.
     authorWalletAddress: authorWallet.address.toLowerCase(),
-    condition: props.condition,
-    contractAddress: props.contractAddress,
-    chainTicker: props.chainTicker,
-    abi: props.abi,
-    error: props.error,
-    rpcUrls: props.rpcUrls,
-    diagnostics: props.diagnostics
-  });
-
-  return walletValidationFailure;
-};
-
-const verifyAuthorENSAddress = async (
-  props: SharedVerifyProps
-): Promise<string | undefined> => {
-  const authorAddress = props.publication.author.address;
-  if (!isEthAliasDomain(authorAddress)) {
-    return "Author address is not a .bso/.eth domain";
-  }
-
-  const ensAddress = normalizeEthAliasDomain(authorAddress);
-
-  const viemClient = createEnsViemClient(props.rpcUrls, props.chainTicker);
-
-  if (typeof viemClient.getEnsAddress !== "function") {
-    return "Failed to get owner of ENS address of author.address";
-  }
-
-  // A failure here is one of three sources of a wallet address, not the end of the challenge: an ENS
-  // lookup that throws must fall through to the NFT check the same way a non-.eth author does, so the
-  // reason is returned rather than thrown.
-  let ownerOfAddress: HexAddress | null | undefined;
-  try {
-    ownerOfAddress = await viemClient.getEnsAddress({
-      name: normalize(ensAddress)
-    });
-  } catch (e) {
-    // Trimmed for the author as well as the log: viem's full message repeats the RPC URL.
-    const safeMessage = toLogSafeMessage(e, props.rpcUrls);
-    props.diagnostics.push({
-      level: "error",
-      line: `ENS resolution of author address ${toPrintableToken(authorAddress)} failed: ${safeMessage}`
-    });
-    return `Failed to resolve ENS address of author.address: ${safeMessage}`;
-  }
-
-  if (!ownerOfAddress) {
-    return "Failed to get owner of ENS address of author.address";
-  }
-
-  const walletValidationFailure = await validateWalletAddressWithCondition({
-    authorWalletAddress: ownerOfAddress,
     condition: props.condition,
     contractAddress: props.contractAddress,
     chainTicker: props.chainTicker,
@@ -921,10 +842,9 @@ const getChallenge = async ({
     return { success: true };
   }
 
-  const ensAuthorAddressFailureReason = await verifyAuthorENSAddress(sharedProps);
-  if (!ensAuthorAddressFailureReason) {
-    return { success: true };
-  }
+  // An author name is never a source of a wallet address. A name's owner can point it at any wallet, or
+  // transfer it to any wallet, so it does not prove that the wallet's holder is the author. Only a BSIP-22
+  // proof does.
 
   // The NFT avatar source is disabled until a BSIP defines the avatar proof (BSIP-22 covers wallets
   // only). The legacy avatar message is signed over author.address with a plebbit- separator, which
@@ -936,7 +856,6 @@ const getChallenge = async ({
   const errorString =
     `Author (${toPrintableToken(publication.author.address)}) has failed all EVM challenges, ` +
     `walletFailureReason='${walletFailureReason}', ` +
-    `ensAuthorAddressFailureReason='${ensAuthorAddressFailureReason}', ` +
     `nftWalletAddressFailureReason='${nftWalletAddressFailureReason}'`;
 
   writeDiagnostics(log, diagnostics);
@@ -962,14 +881,13 @@ function evmContractChallenge({
   };
 }
 
-// createViemClient/createEnsViemClient/getChainFromTicker are exported for the tests only: index.ts
+// createViemClient/getChainFromTicker are exported for the tests only: index.ts
 // re-exports just the default and the types, so these are not part of the package's public API.
 export {
   description,
   optionInputs,
   validateChallengeSettings,
   createViemClient,
-  createEnsViemClient,
   getChainFromTicker,
   _clearViemClientCache
 };

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeAbiParameters, verifyMessage } from "viem";
-import { mainnet, polygon } from "viem/chains";
+import { polygon } from "viem/chains";
 import {
   generatePrivateKey,
   privateKeyToAccount,
@@ -26,7 +26,6 @@ type AuthorAvatar = NonNullable<PublicationWithCommunityAuthorFromDecryptedChall
 interface MockViemClient {
   verifyMessage: (args: { address: HexAddress; message: string; signature: HexAddress }) => Promise<boolean>;
   call: (args: { data: HexAddress; to: HexAddress }) => Promise<{ data?: HexAddress }>;
-  getEnsAddress?: (args: { name: string }) => Promise<HexAddress | null | undefined>;
   readContract?: (args: { abi: readonly unknown[]; address: HexAddress; functionName: string; args: readonly unknown[] }) => Promise<unknown>;
 }
 
@@ -43,7 +42,7 @@ vi.mock("viem", async () => {
 
 let currentMockClient: MockViemClient;
 // Recorded so the tests can assert on the client viem was asked to build, not just on the mock that
-// comes back. Passing a chain is what gives http() a default RPC and what lets getEnsAddress run.
+// comes back. Passing a chain is what gives http() a default RPC.
 const createPublicClientArgs: Array<{ chain?: { id: number } }> = [];
 
 const CONTRACT_ADDRESS =
@@ -110,9 +109,6 @@ const createClient = (overrides: Partial<MockViemClient> = {}): MockViemClient =
     call: overrides.call ?? (async () => ({ data: ZERO_BALANCE_DATA }))
   };
 
-  if (overrides.getEnsAddress) {
-    client.getEnsAddress = overrides.getEnsAddress;
-  }
   if (overrides.readContract) {
     client.readContract = overrides.readContract;
   }
@@ -278,7 +274,7 @@ describe("evmContractChallenge", () => {
     expect(result).toEqual({ success: true });
   });
 
-  it("fails when wallet balance is below threshold and no ENS/NFT fallback", async () => {
+  it("fails when wallet balance is below threshold and no NFT fallback", async () => {
     const wallet = await signWalletProof();
 
     const mockClient = createClient({
@@ -295,7 +291,6 @@ describe("evmContractChallenge", () => {
     expect((result as { error?: string }).error).toBe(
       "Author (author-address) has failed all EVM challenges, " +
         "walletFailureReason='PLEB token balance must be greater than 1000.', " +
-        "ensAuthorAddressFailureReason='Author address is not a .bso/.eth domain', " +
         `nftWalletAddressFailureReason='${NFT_DISABLED_REASON}'`
     );
   });
@@ -345,7 +340,6 @@ describe("evmContractChallenge", () => {
     expect((result as { error?: string }).error).toBe(
       "Author (author-address) has failed all EVM challenges, " +
         "walletFailureReason='PLEB token balance must be greater than 1000.', " +
-        "ensAuthorAddressFailureReason='Author address is not a .bso/.eth domain', " +
         "nftWalletAddressFailureReason='PLEB token balance must be greater than 1000.'"
     );
   });
@@ -391,40 +385,37 @@ describe("evmContractChallenge", () => {
     expect((result as { error?: string }).error).toBe(
       "Author (author-address) has failed all EVM challenges, " +
         "walletFailureReason='The author wallet address is not defined', " +
-        "ensAuthorAddressFailureReason='Author address is not a .bso/.eth domain', " +
         "nftWalletAddressFailureReason='The signature of the nft avatar is invalid'"
     );
   });
 
-  it("passes for .eth author address when ENS owner wallet passes condition", async () => {
-    const mockClient = createClient({
-      verifyMessage,
-      getEnsAddress: async () => account.address,
-      call: async () => ({ data: HIGH_BALANCE_DATA })
-    });
+  it.each(["plebbit.bso", "plebbit.eth"])(
+    "rejects an author named %s who has no wallet entry, without any lookup",
+    async (authorAddress) => {
+      // A name's owner can point it at any wallet, so a name must never stand in for a wallet proof.
+      const resolveAuthorName = vi.fn(async () => ({
+        resolvedAuthorName: DEFAULT_AUTHOR_PUBLIC_KEY
+      }));
+      const call = vi.fn(async () => ({ data: HIGH_BALANCE_DATA }));
 
-    const result = await executeChallenge({
-      publication: createPublication({ authorAddress: "plebbit.eth" }),
-      mockClient
-    });
+      const result = await executeChallenge({
+        publication: createPublication({ authorAddress }),
+        community: createCommunity({ resolveAuthorName }),
+        mockClient: createClient({ verifyMessage, call })
+      });
 
-    expect(result).toEqual({ success: true });
-  });
-
-  it("passes for .bso author address when ENS owner wallet passes condition", async () => {
-    const mockClient = createClient({
-      verifyMessage,
-      getEnsAddress: async () => account.address,
-      call: async () => ({ data: HIGH_BALANCE_DATA })
-    });
-
-    const result = await executeChallenge({
-      publication: createPublication({ authorAddress: "plebbit.bso" }),
-      mockClient
-    });
-
-    expect(result).toEqual({ success: true });
-  });
+      expect(result).toEqual({
+        success: false,
+        error:
+          `Author (${authorAddress}) has failed all EVM challenges, ` +
+          "walletFailureReason='The author wallet address is not defined', " +
+          `nftWalletAddressFailureReason='${NFT_DISABLED_REASON}'`
+      });
+      expect(createPublicClientArgs).toEqual([]);
+      expect(resolveAuthorName).not.toHaveBeenCalled();
+      expect(call).not.toHaveBeenCalled();
+    }
+  );
 
   it("reads its own entry when other challenges come before it", async () => {
     const wallet = await signWalletProof();
@@ -755,24 +746,6 @@ describe("evmContractChallenge", () => {
       expect(result.success).toBe(false);
     });
 
-    it("rejects the publication when the wallet entry is invalid, even if the ENS owner passes", async () => {
-      const wallet = await signWalletProof({ corrupted: true });
-
-      const result = await executeChallenge({
-        publication: createPublication({ authorAddress: "plebbit.eth", wallet }),
-        mockClient: createClient({
-          getEnsAddress: async () => account.address,
-          call: async () => ({ data: HIGH_BALANCE_DATA })
-        })
-      });
-
-      expect(result).toEqual({
-        success: false,
-        error:
-          "The author wallet entry for chain 'eth' is invalid: The signature of the wallet is invalid"
-      });
-    });
-
     it("rejects the publication when an entry for another chain is invalid, naming that chain", async () => {
       const validEthWallet = await signWalletProof();
       const invalidPolygonWallet = await signWalletProof({ corrupted: true });
@@ -792,24 +765,6 @@ describe("evmContractChallenge", () => {
         error:
           "The author wallet entry for chain 'matic' is invalid: The signature of the wallet is invalid"
       });
-    });
-
-    it("lets an unknown entry fall through to the ENS source", async () => {
-      const wallet = await signWalletProof();
-      const unknownWallet = {
-        ...wallet,
-        signature: { ...wallet.signature, type: "eip1271" }
-      } as AuthorWallet;
-
-      const result = await executeChallenge({
-        publication: createPublication({ authorAddress: "plebbit.eth", wallet: unknownWallet }),
-        mockClient: createClient({
-          getEnsAddress: async () => account.address,
-          call: async () => ({ data: HIGH_BALANCE_DATA })
-        })
-      });
-
-      expect(result).toEqual({ success: true });
     });
 
     it("is stateless: an older proof is accepted after a newer one", async () => {
@@ -846,77 +801,6 @@ describe("evmContractChallenge", () => {
     for (const args of createPublicClientArgs) {
       expect(args.chain?.id).toBe(polygon.id);
     }
-  });
-
-  it("resolves ENS against mainnet even when the contract call targets another chain", async () => {
-    await executeChallenge({
-      publication: createPublication({ authorAddress: "plebbit.eth" }),
-      mockClient: createClient({
-        verifyMessage,
-        getEnsAddress: async () => account.address,
-        call: async () => ({ data: HIGH_BALANCE_DATA })
-      }),
-      settings: createChallengeSettings({ chainTicker: "matic" })
-    });
-
-    // ENS only exists on Ethereum mainnet, and viem refuses the lookup outright without a chain
-    // ("client chain not configured. universalResolverAddress is required").
-    expect(createPublicClientArgs.map((args) => args.chain?.id)).toContain(mainnet.id);
-  });
-
-  // Disabled until a BSIP defines the avatar proof.
-  it.skip("falls through to the NFT check when the ENS lookup throws", async () => {
-    const avatar = await signAvatarProof({ authorAddress: "plebbit.eth" });
-
-    const result = await executeChallenge({
-      publication: createPublication({ authorAddress: "plebbit.eth", avatar }),
-      mockClient: createClient({
-        verifyMessage,
-        getEnsAddress: async () => {
-          throw new Error("ENS provider is down");
-        },
-        readContract: async () => account.address,
-        call: async () => ({ data: HIGH_BALANCE_DATA })
-      })
-    });
-
-    // A throwing ENS lookup used to propagate out of getChallenge, so the NFT check below it never ran
-    // and the author got an exception instead of a challenge result.
-    expect(result).toEqual({ success: true });
-  });
-
-  it("reports a failed ENS lookup as a challenge failure, not an exception", async () => {
-    const result = await executeChallenge({
-      publication: createPublication({ authorAddress: "plebbit.eth" }),
-      mockClient: createClient({
-        verifyMessage,
-        getEnsAddress: async () => {
-          throw new Error("ENS provider is down");
-        },
-        call: async () => ({ data: ZERO_BALANCE_DATA })
-      })
-    });
-
-    expect(result.success).toBe(false);
-    expect((result as { error?: string }).error).toContain(
-      "ensAuthorAddressFailureReason='Failed to resolve ENS address of author.address: ENS provider is down'"
-    );
-  });
-
-  it("reports an unresolvable ENS name as a challenge failure", async () => {
-    const result = await executeChallenge({
-      publication: createPublication({ authorAddress: "plebbit.eth" }),
-      mockClient: createClient({
-        verifyMessage,
-        getEnsAddress: async () => null,
-        call: async () => ({ data: ZERO_BALANCE_DATA })
-      })
-    });
-
-    expect(result.success).toBe(false);
-    expect((result as { error?: string }).error).toContain(
-      "ensAuthorAddressFailureReason='Failed to get owner of ENS address of author.address'"
-    );
   });
 
   describe("logging", () => {
@@ -981,13 +865,10 @@ describe("evmContractChallenge", () => {
       );
 
       const result = await executeChallenge({
-        publication: createPublication({ wallet, authorAddress: "plebbit.eth" }),
+        publication: createPublication({ wallet }),
         settings: createChallengeSettings({ rpcUrls: secretRpcUrl }),
         mockClient: createClient({
           verifyMessage,
-          getEnsAddress: async () => {
-            throw viemLikeError;
-          },
           call: async () => {
             throw viemLikeError;
           }
@@ -1000,7 +881,6 @@ describe("evmContractChallenge", () => {
         expect(line).not.toContain("SECRET-KEY");
         expect(line).not.toContain("\n");
       }
-      // The ENS reason is returned to the author too, so it is masked there as well.
       expect((result as { error?: string }).error).not.toContain("SECRET-KEY");
     });
 
@@ -1028,51 +908,23 @@ describe("evmContractChallenge", () => {
       expect(logStub.lines().join("\n")).not.toContain("SECRET-KEY");
     });
 
-    it("logs nothing when the wallet's contract call fails but the ENS owner passes", async () => {
-      const wallet = await signWalletProof();
-      const logStub = createLogStub();
-      let callCount = 0;
-
-      const result = await executeChallenge({
-        publication: createPublication({ wallet, authorAddress: "plebbit.eth" }),
-        mockClient: createClient({
-          verifyMessage,
-          getEnsAddress: async () => account.address,
-          // The first call is the proven wallet's, the second the ENS owner's.
-          call: async () => {
-            callCount += 1;
-            if (callCount === 1) {
-              throw new Error("HTTP request failed.");
-            }
-            return { data: HIGH_BALANCE_DATA };
-          }
-        }),
-        log: logStub.log
-      });
-
-      expect(result).toEqual({ success: true });
-      expect(callCount).toBe(2);
-      expect(logStub.lines()).toEqual([]);
-    });
-
-    it("keeps an author name that ENS cannot normalize to one bounded line", async () => {
+    it("keeps a crafted author name to one bounded line", async () => {
       const logStub = createLogStub();
       // Passes pkc-js's own name checks when resolveAuthorNames is off: it has a "." and no capitals.
-      const craftedName = `x\nforged line ${"y".repeat(500)}.eth`;
+      const craftedName = `x\nforged line ${"y".repeat(500)}.bso`;
 
       const result = await executeChallenge({
         publication: createPublication({ authorAddress: craftedName }),
         mockClient: createClient({
           verifyMessage,
-          getEnsAddress: async () => account.address,
           call: async () => ({ data: HIGH_BALANCE_DATA })
         }),
         log: logStub.log
       });
 
       expect(result.success).toBe(false);
-      expect(logStub.stub.error).toHaveBeenCalledWith(
-        expect.stringContaining("ENS resolution of author address x?forged?line?")
+      expect(logStub.stub.trace).toHaveBeenCalledWith(
+        expect.stringContaining("Author (x?forged?line?")
       );
       for (const line of logStub.lines()) {
         expect(line).not.toContain("\n");
