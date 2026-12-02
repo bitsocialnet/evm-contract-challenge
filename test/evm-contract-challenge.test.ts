@@ -230,13 +230,12 @@ const executeChallenge = async (params: {
   mockClient: MockViemClient;
   community?: ReturnType<typeof createCommunity>;
   log?: ReturnType<typeof createLogStub>["log"];
-  // Entries that come before this challenge's own in settings.challenges.
-  precedingChallenges?: CommunityChallengeSetting[];
+  // settings.challenges of the live community when getChallenge is called. Defaults to this entry alone.
+  liveChallenges?: CommunityChallengeSetting[];
 }): Promise<ChallengeResultInput> => {
   const settings = params.settings ?? createChallengeSettings();
-  const precedingChallenges = params.precedingChallenges ?? [];
   const community = Object.assign(params.community ?? createCommunity(), {
-    settings: { challenges: [...precedingChallenges, settings] }
+    settings: { challenges: params.liveChallenges ?? [settings] }
   });
   const log = params.log ?? createLogStub().log;
 
@@ -245,7 +244,7 @@ const executeChallenge = async (params: {
   const challengeFile = evmContractChallenge({ challengeSettings: settings, log });
   const result = await challengeFile.getChallenge({
     challengeRequestMessage: { comment: params.publication } as unknown as GetChallengeArgsInput["challengeRequestMessage"],
-    challengeIndex: precedingChallenges.length,
+    challengeIndex: 0,
     community: community as unknown as GetChallengeArgsInput["community"],
     log
   });
@@ -417,17 +416,33 @@ describe("evmContractChallenge", () => {
     }
   );
 
-  it("reads its own entry when other challenges come before it", async () => {
-    const wallet = await signWalletProof();
+  // pkc-js awaits the exclude checks and earlier challenges between the factory and getChallenge, so an
+  // edit can land in between. DEFAULT_OPTIONS.condition rejects a zero balance and the edited one accepts it.
+  it.each<[string, CommunityChallengeSetting[]]>([
+    ["another challenge", [{ name: "question", options: { question: "1+1?", answer: "2" } }]],
+    [
+      "another evm-contract-challenge entry",
+      [
+        {
+          name: "@bitsocial/evm-contract-challenge",
+          options: { ...DEFAULT_OPTIONS, condition: "=0", error: "edited" }
+        }
+      ]
+    ],
+    ["no entry", []]
+  ])(
+    "uses the factory's entry when an edit before getChallenge leaves %s at its index",
+    async (_, liveChallenges) => {
+      const result = await executeChallenge({
+        publication: createPublication({ wallet: await signWalletProof() }),
+        mockClient: createClient({ call: async () => ({ data: ZERO_BALANCE_DATA }) }),
+        liveChallenges
+      });
 
-    const result = await executeChallenge({
-      publication: createPublication({ wallet }),
-      mockClient: createClient({ call: async () => ({ data: HIGH_BALANCE_DATA }) }),
-      precedingChallenges: [{ name: "question", options: { question: "1+1?", answer: "2" } }]
-    });
-
-    expect(result).toEqual({ success: true });
-  });
+      expect(result.success).toBe(false);
+      expect((result as { error?: string }).error).toContain(DEFAULT_OPTIONS.error);
+    }
+  );
 
   it("keeps the options it started with when an edit lands mid-exchange", async () => {
     const wallet = await signWalletProof();

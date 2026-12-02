@@ -683,8 +683,9 @@ interface OwnChallengeSetting {
 }
 
 // pkc-js passes the hooks no challengeSettings (pkc-js#651): the entry is the one at challengeIndex in
-// the community's settings. In getChallenge the community is the live instance, so this must run before
-// the first await: an edit that lands later can put another challenge's entry at the same index.
+// the community's settings. Only for validateChallengeSettings, whose community is a frozen copy. The
+// community getChallenge gets is live, so an edit can put another challenge's entry at the same index
+// before getChallenge is even called. It uses the factory's challengeSettings instead.
 const getOwnChallengeSetting = (
   community: {
     readonly settings?:
@@ -788,13 +789,15 @@ const validateChallengeSettings = ({
 };
 
 const getChallenge = async ({
-  challengeIndex,
+  challengeSettings,
   challengeRequestMessage,
   community,
   log
-}: GetChallengeArgsInput): Promise<ChallengeResultInput> => {
+}: GetChallengeArgsInput & {
+  challengeSettings: CommunityChallengeSetting;
+}): Promise<ChallengeResultInput> => {
   let { chainTicker, address, abi, condition, error, rpcUrls } =
-    getOwnChallengeSetting(community, challengeIndex).options || {};
+    challengeSettings.options || {};
 
   if (!chainTicker) {
     throw new Error("missing option chainTicker");
@@ -873,7 +876,10 @@ function evmContractChallenge({
   const chainTicker = challengeSettings?.options?.chainTicker;
   const type = `chain/${chainTicker || "eth"}` as ChallengeInput["type"];
   return {
-    getChallenge,
+    // pkc-js calls the factory for each challenge request, and an edit replaces community.settings rather
+    // than changing it, so this stays the entry the factory was given. A challenge deferred until the
+    // author answers is still loaded by index from the live settings: pkc-js#656.
+    getChallenge: (args) => getChallenge({ ...args, challengeSettings }),
     optionInputs,
     type,
     description,
