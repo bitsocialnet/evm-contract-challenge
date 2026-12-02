@@ -5,6 +5,7 @@ import {
   fallback,
   http,
   isAddress,
+  zeroAddress,
   type AbiFunction,
   type Chain,
   type PublicClient,
@@ -26,7 +27,7 @@ import {
   scroll,
   zksync
 } from "viem/chains";
-import { normalize } from "viem/ens";
+import { namehash, normalize } from "viem/ens";
 import { toPrintableToken, verifyWalletProof } from "./wallet-proof.js";
 import type {
   ChallengeFileInput,
@@ -227,18 +228,18 @@ const createViemClient = (
   );
 };
 
-// ENS names live on Ethereum mainnet, so a .eth/.bso lookup resolves there whatever chain the contract
+// The ENS and BSIP-13 registries live on Ethereum mainnet, whatever chain the contract
 // call targets. The community's own rpcUrls are reused only when they already point at mainnet;
 // otherwise this falls back to viem's built-in mainnet RPC, which is shared and rate-limited. Without
 // an explicit chain viem refuses the lookup outright ("client chain not configured").
-const createEnsViemClient = (
+const createNameViemClient = (
   rpcUrls: string | undefined,
   chainTicker: string
 ): PublicClient => {
   const urls =
     getChainFromTicker(chainTicker)?.id === mainnet.id ? parseRpcUrls(rpcUrls) : [];
 
-  return getCachedViemClient(`ens\n${urls.join(",")}`, () =>
+  return getCachedViemClient(`name\n${urls.join(",")}`, () =>
     createPublicClient({ chain: mainnet, transport: createTransport(urls) })
   );
 };
@@ -298,16 +299,14 @@ const publicationFieldNames = [
   "communityEdit"
 ] as const;
 
-const isEthAliasDomain = (address: string): boolean => {
-  const lowerAddress = address.toLowerCase();
-  return lowerAddress.endsWith(".eth") || lowerAddress.endsWith(".bso");
-};
-
-const normalizeEthAliasDomain = (address: string): string => {
-  return address.toLowerCase().endsWith(".bso")
-    ? `${address.slice(0, -4)}.eth`
-    : address;
-};
+const BSO_REGISTRY_ADDRESS = "0x85085e9074542F7608D6B54F1151448f0f54b011";
+const BSO_ADDRESS_ABI = [{
+  type: "function",
+  name: "addr",
+  stateMutability: "view",
+  inputs: [{ name: "node", type: "bytes32" }],
+  outputs: [{ name: "", type: "address" }]
+}] as const;
 
 const derivePublicationFromChallengeRequest = (
   challengeRequestMessage: GetChallengeArgsInput["challengeRequestMessage"]
@@ -397,42 +396,41 @@ const verifyAuthorWalletAddress = async (
   return walletValidationFailure;
 };
 
-const verifyAuthorENSAddress = async (
+const verifyAuthorNameAddress = async (
   props: SharedVerifyProps
 ): Promise<string | undefined> => {
   const authorAddress = props.publication.author.address;
-  if (!isEthAliasDomain(authorAddress)) {
+  const isBso = authorAddress.endsWith(".bso");
+  if (!isBso && !authorAddress.toLowerCase().endsWith(".eth")) {
     return "Author address is not a .bso/.eth domain";
   }
 
-  const ensAddress = normalizeEthAliasDomain(authorAddress);
+  const registry = isBso ? "BSO" : "ENS";
+  const viemClient = createNameViemClient(props.rpcUrls, props.chainTicker);
 
-  const viemClient = createEnsViemClient(props.rpcUrls, props.chainTicker);
-
-  if (typeof viemClient.getEnsAddress !== "function") {
-    return "Failed to get owner of ENS address of author.address";
-  }
-
-  // A failure here is one of three sources of a wallet address, not the end of the challenge: an ENS
-  // lookup that throws must fall through to the NFT check the same way a non-.eth author does, so the
-  // reason is returned rather than thrown.
+  // Return lookup errors so the caller can evaluate the remaining wallet sources.
   let ownerOfAddress: HexAddress | null | undefined;
   try {
-    ownerOfAddress = await viemClient.getEnsAddress({
-      name: normalize(ensAddress)
-    });
+    ownerOfAddress = isBso
+      ? await viemClient.readContract({
+          address: BSO_REGISTRY_ADDRESS,
+          abi: BSO_ADDRESS_ABI,
+          functionName: "addr",
+          args: [namehash(authorAddress)]
+        })
+      : await viemClient.getEnsAddress?.({ name: normalize(authorAddress) });
   } catch (e) {
     // Trimmed for the author as well as the log: viem's full message repeats the RPC URL.
     const safeMessage = toLogSafeMessage(e, props.rpcUrls);
     props.diagnostics.push({
       level: "error",
-      line: `ENS resolution of author address ${toPrintableToken(authorAddress)} failed: ${safeMessage}`
+      line: `${registry} resolution of author address ${toPrintableToken(authorAddress)} failed: ${safeMessage}`
     });
-    return `Failed to resolve ENS address of author.address: ${safeMessage}`;
+    return `Failed to resolve ${registry} address of author.address: ${safeMessage}`;
   }
 
-  if (!ownerOfAddress) {
-    return "Failed to get owner of ENS address of author.address";
+  if (!ownerOfAddress || ownerOfAddress === zeroAddress) {
+    return `Failed to get owner of ${registry} address of author.address`;
   }
 
   const walletValidationFailure = await validateWalletAddressWithCondition({
@@ -846,7 +844,7 @@ const getChallenge = async ({
   challengeRequestMessage,
   community,
   log
-}: GetChallengeArgsInput): Promise<ChallengeResultInput> => {
+}: GetChallengeArgsInput & { challengeSettings: CommunityChallengeSetting }): Promise<ChallengeResultInput> => {
   let { chainTicker, address, abi, condition, error, rpcUrls } =
     challengeSettings?.options || {};
 
@@ -896,7 +894,7 @@ const getChallenge = async ({
     return { success: true };
   }
 
-  const ensAuthorAddressFailureReason = await verifyAuthorENSAddress(sharedProps);
+  const ensAuthorAddressFailureReason = await verifyAuthorNameAddress(sharedProps);
   if (!ensAuthorAddressFailureReason) {
     return { success: true };
   }
@@ -929,11 +927,11 @@ function evmContractChallenge({
   const chainTicker = challengeSettings?.options?.chainTicker;
   const type = `chain/${chainTicker || "eth"}` as ChallengeInput["type"];
   return {
-    getChallenge,
+    getChallenge: (args) => getChallenge({ ...args, challengeSettings }),
     optionInputs,
     type,
     description,
-    validateChallengeSettings
+    validateChallengeSettings: (args) => validateChallengeSettings({ ...args, challengeSettings })
   };
 }
 
@@ -944,7 +942,7 @@ export {
   optionInputs,
   validateChallengeSettings,
   createViemClient,
-  createEnsViemClient,
+  createNameViemClient as createEnsViemClient,
   getChainFromTicker,
   _clearViemClientCache
 };

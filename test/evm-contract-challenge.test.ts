@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeAbiParameters, verifyMessage } from "viem";
 import { mainnet, polygon } from "viem/chains";
+import { namehash } from "viem/ens";
 import {
   generatePrivateKey,
   privateKeyToAccount,
@@ -243,7 +244,6 @@ const executeChallenge = async (params: {
 
   const challengeFile = evmContractChallenge({ challengeSettings: settings, log });
   const result = await challengeFile.getChallenge({
-    challengeSettings: settings,
     challengeRequestMessage: { comment: params.publication } as unknown as GetChallengeArgsInput["challengeRequestMessage"],
     challengeIndex: 0,
     community: community as unknown as GetChallengeArgsInput["community"],
@@ -407,11 +407,15 @@ describe("evmContractChallenge", () => {
     expect(result).toEqual({ success: true });
   });
 
-  it("passes for .bso author address when ENS owner wallet passes condition", async () => {
+  it("uses the .bso registry wallet even when the matching .eth wallet differs", async () => {
+    const getEnsAddress = vi.fn(async () => CONTRACT_ADDRESS);
+    const readContract = vi.fn(async () => account.address);
+    const call = vi.fn(async () => ({ data: HIGH_BALANCE_DATA }));
     const mockClient = createClient({
       verifyMessage,
-      getEnsAddress: async () => account.address,
-      call: async () => ({ data: HIGH_BALANCE_DATA })
+      getEnsAddress,
+      readContract,
+      call
     });
 
     const result = await executeChallenge({
@@ -420,6 +424,30 @@ describe("evmContractChallenge", () => {
     });
 
     expect(result).toEqual({ success: true });
+    expect(getEnsAddress).not.toHaveBeenCalled();
+    expect(readContract).toHaveBeenCalledWith(expect.objectContaining({
+      address: "0x85085e9074542F7608D6B54F1151448f0f54b011",
+      functionName: "addr",
+      args: [namehash("plebbit.bso")]
+    }));
+    expect(call).toHaveBeenCalledWith(expect.objectContaining({
+      data: `0x70a08231${encodeAbiParameters([{ type: "address" }], [account.address]).slice(2)}`
+    }));
+  });
+
+  it("rejects an inactive .bso name without falling back to its .eth twin", async () => {
+    const getEnsAddress = vi.fn(async () => account.address);
+    const result = await executeChallenge({
+      publication: createPublication({ authorAddress: "plebbit.bso" }),
+      mockClient: createClient({
+        getEnsAddress,
+        readContract: async () => "0x0000000000000000000000000000000000000000",
+        call: async () => ({ data: HIGH_BALANCE_DATA })
+      })
+    });
+
+    expect(result).toMatchObject({ success: false });
+    expect(getEnsAddress).not.toHaveBeenCalled();
   });
 
   it("throws for missing required options", async () => {

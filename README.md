@@ -7,7 +7,7 @@ An automatic challenge for `@pkcprotocol/pkc-js` communities that verifies an au
 When an author publishes to a community with this challenge enabled, the community node calls a read-only smart contract method with the author's wallet address as the argument and compares the return value against a configured condition (e.g. `>1000`). The challenge tries three sources for the wallet address:
 
 1. **Wallet address** — the `author.wallets[chainTicker]` address, verified with a [BSIP-22](https://github.com/bitsocialnet/BSIPs/blob/master/BSIPS/bsip-22.md) wallet proof (see [Wallet proofs](#wallet-proofs))
-2. **ENS/BSO domain** — if the author's address is a `.eth` or `.bso` domain, it resolves to an on-chain address
+2. **ENS/BSO domain** — `.eth` resolves through ENS; `.bso` reads the Ethereum address record from the [BSIP-13 registry](https://bsips.bitsocial.net/bsip-13).
 3. **NFT avatar** — currently **disabled**. The avatar proof is signed over `author.address` with a legacy `plebbit-` separator, and there is no BSIP for avatar proofs yet (BSIP-22 covers wallets only). The code stays in the repository and will be re-enabled once a BSIP defines the proof ([BSIP discussion](https://github.com/bitsocialnet/BSIPs/issues/40), [tracking issue](https://github.com/bitsocialnet/evm-contract-challenge/issues/11)).
 
 If any source produces a wallet that passes the contract call condition, the challenge succeeds. No user interaction is required.
@@ -240,7 +240,7 @@ pkc-js additionally rejects an option name that no option above declares, and an
 
 The challenge writes only to the `log` pkc-js passes it, which pkc-js tags with the community's `publicKey`, the publication's `signature` and the `challengeIndex`. Lines are returned by `pkc.getLogs` and the `getLogs` RPC method, so an owner can look up why a publication was rejected.
 
-- `log.error`: a failed contract call, a failed ENS lookup, and rejected challenge settings.
+- `log.error`: a failed contract call, a failed ENS or BSO lookup, and rejected challenge settings.
 - `log.trace`: an invalid or unproven wallet proof, and the final rejection with every source's reason. Shown only when `DEBUG` enables trace.
 
 A publication that passes logs nothing. Every client of the node's RPC server can read these lines, so they carry addresses and reasons only: no publication content, no option values other than the contract address, the chain and, in a settings rejection, the rejected value, and never `rpcUrls`. Errors are cut to their first line and any configured RPC URL left in them is masked as `<rpcUrl>`.
