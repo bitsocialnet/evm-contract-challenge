@@ -234,18 +234,22 @@ const executeChallenge = async (params: {
   mockClient: MockViemClient;
   community?: ReturnType<typeof createCommunity>;
   log?: ReturnType<typeof createLogStub>["log"];
+  // Entries that come before this challenge's own in settings.challenges.
+  precedingChallenges?: CommunityChallengeSetting[];
 }): Promise<ChallengeResultInput> => {
   const settings = params.settings ?? createChallengeSettings();
-  const community = params.community ?? createCommunity();
+  const precedingChallenges = params.precedingChallenges ?? [];
+  const community = Object.assign(params.community ?? createCommunity(), {
+    settings: { challenges: [...precedingChallenges, settings] }
+  });
   const log = params.log ?? createLogStub().log;
 
   currentMockClient = params.mockClient;
 
   const challengeFile = evmContractChallenge({ challengeSettings: settings, log });
   const result = await challengeFile.getChallenge({
-    challengeSettings: settings,
     challengeRequestMessage: { comment: params.publication } as unknown as GetChallengeArgsInput["challengeRequestMessage"],
-    challengeIndex: 0,
+    challengeIndex: precedingChallenges.length,
     community: community as unknown as GetChallengeArgsInput["community"],
     log
   });
@@ -420,6 +424,38 @@ describe("evmContractChallenge", () => {
     });
 
     expect(result).toEqual({ success: true });
+  });
+
+  it("reads its own entry when other challenges come before it", async () => {
+    const wallet = await signWalletProof();
+
+    const result = await executeChallenge({
+      publication: createPublication({ wallet }),
+      mockClient: createClient({ call: async () => ({ data: HIGH_BALANCE_DATA }) }),
+      precedingChallenges: [{ name: "question", options: { question: "1+1?", answer: "2" } }]
+    });
+
+    expect(result).toEqual({ success: true });
+  });
+
+  it("keeps the options it started with when an edit lands mid-exchange", async () => {
+    const wallet = await signWalletProof();
+    const community = createCommunity();
+
+    const result = await executeChallenge({
+      publication: createPublication({ wallet }),
+      community,
+      mockClient: createClient({
+        call: async () => {
+          // pkc-js replaces community.settings on an edit, so index 0 now names another challenge.
+          Object.assign(community, { settings: { challenges: [{ name: "question" }] } });
+          return { data: ZERO_BALANCE_DATA };
+        }
+      })
+    });
+
+    expect(result.success).toBe(false);
+    expect((result as { error?: string }).error).toContain(DEFAULT_OPTIONS.error);
   });
 
   it("throws for missing required options", async () => {

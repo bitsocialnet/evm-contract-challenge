@@ -37,7 +37,8 @@ import type {
   HexAddress,
   PKC,
   PublicationWithCommunityAuthorFromDecryptedChallengeRequest,
-  CommunityChallengeSetting
+  CommunityChallengeSetting,
+  ValidateChallengeSettingsArgsInput
 } from "./types.js";
 
 const optionInputs: NonNullable<ChallengeFileInput["optionInputs"]> = [
@@ -753,6 +754,31 @@ const parseChallengeAbi = (abi: string): Record<string, unknown> => {
   return obj;
 };
 
+// The part of a settings entry this challenge reads. Readonly because validateChallengeSettings gets a
+// frozen copy of the community.
+interface OwnChallengeSetting {
+  readonly options?: Readonly<Record<string, string>> | undefined;
+  readonly publicOptions?: readonly string[] | undefined;
+}
+
+// pkc-js passes the hooks no challengeSettings (pkc-js#651): the entry is the one at challengeIndex in
+// the community's settings. In getChallenge the community is the live instance, so this must run before
+// the first await: an edit that lands later can put another challenge's entry at the same index.
+const getOwnChallengeSetting = (
+  community: {
+    readonly settings?:
+      | { readonly challenges?: readonly OwnChallengeSetting[] | undefined }
+      | undefined;
+  },
+  challengeIndex: number
+): OwnChallengeSetting => {
+  const ownSetting = community.settings?.challenges?.[challengeIndex];
+  if (!ownSetting) {
+    throw new Error(`community.settings.challenges has no entry at index ${challengeIndex}`);
+  }
+  return ownSetting;
+};
+
 // Semantic validation of the owner's settings, run by pkc-js on every edit, community creation and
 // community start. Core already enforces what optionInputs describes (undeclared keys, missing
 // required options, publicOptions naming an option that does not exist), so everything here is a check
@@ -762,7 +788,7 @@ const parseChallengeAbi = (abi: string): Record<string, unknown> => {
 //
 // Every rejection below currently surfaces as a per-author challenge failure at publish time, which is
 // the wrong audience: the author cannot fix the community's ABI.
-const assertValidChallengeSettings = (challengeSettings: CommunityChallengeSetting): void => {
+const assertValidChallengeSettings = (challengeSettings: OwnChallengeSetting): void => {
   const options = challengeSettings.options ?? {};
   const { chainTicker, address, abi, condition, rpcUrls } = options;
 
@@ -825,12 +851,11 @@ const assertValidChallengeSettings = (challengeSettings: CommunityChallengeSetti
 };
 
 const validateChallengeSettings = ({
-  challengeSettings,
+  community,
+  challengeIndex,
   log
-}: {
-  challengeSettings: CommunityChallengeSetting;
-  log: ChallengeLog;
-}): void => {
+}: ValidateChallengeSettingsArgsInput): void => {
+  const challengeSettings = getOwnChallengeSetting(community, challengeIndex);
   try {
     assertValidChallengeSettings(challengeSettings);
   } catch (e) {
@@ -842,13 +867,13 @@ const validateChallengeSettings = ({
 };
 
 const getChallenge = async ({
-  challengeSettings,
+  challengeIndex,
   challengeRequestMessage,
   community,
   log
 }: GetChallengeArgsInput): Promise<ChallengeResultInput> => {
   let { chainTicker, address, abi, condition, error, rpcUrls } =
-    challengeSettings?.options || {};
+    getOwnChallengeSetting(community, challengeIndex).options || {};
 
   if (!chainTicker) {
     throw new Error("missing option chainTicker");

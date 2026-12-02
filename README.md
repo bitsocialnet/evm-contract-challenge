@@ -37,7 +37,7 @@ One wallet can still back several author keys. Whether to limit that is a separa
 
 - Node.js `>=22`
 - ESM-only environment
-- `@pkcprotocol/pkc-js` `>=0.0.165` (a peer dependency: the challenge logs through the `log` it passes)
+- `@pkcprotocol/pkc-js` `>=0.0.171` (a peer dependency: the challenge reads its settings from the `community` and `challengeIndex` that pkc-js passes to both hooks. An older pkc-js passes neither to `validateChallengeSettings`, so it would reject every edit of the challenge)
 
 ## Install
 
