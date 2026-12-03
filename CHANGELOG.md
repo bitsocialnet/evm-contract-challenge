@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.0](https://github.com/bitsocialnet/evm-contract-challenge/compare/v0.3.0...v0.4.0) (2026-12-03)
+
+### ⚠ BREAKING CHANGES
+
+* an author can no longer pass through a .eth or .bso name.
+  They need a wallet with a BSIP-22 proof in author.wallets. The rejection
+  message no longer contains ensAuthorAddressFailureReason.
+* requires @pkcprotocol/pkc-js 0.0.171 or newer. An older
+  pkc-js passes validateChallengeSettings no community, so every edit of the
+  challenge would be rejected.
+
+### Features
+
+* read the settings from community.settings.challenges[challengeIndex] ([8c7a757](https://github.com/bitsocialnet/evm-contract-challenge/commit/8c7a757bc8159fbd9f1809b9aeaedd473a688244)), closes [#17](https://github.com/bitsocialnet/evm-contract-challenge/issues/17), references [pkcprotocol/pkc-js#651](https://github.com/pkcprotocol/pkc-js/issues/651)
+* remove the ENS source of wallet addresses ([d7189a3](https://github.com/bitsocialnet/evm-contract-challenge/commit/d7189a378677a15d1210158351077e9269670b3f)), closes [#16](https://github.com/bitsocialnet/evm-contract-challenge/issues/16)
+
+### Bug Fixes
+
+* use the factory's settings entry in getChallenge ([6f904d1](https://github.com/bitsocialnet/evm-contract-challenge/commit/6f904d1eba08fbcd12964771c240b1104f617b93)), references [pkcprotocol/pkc-js#656](https://github.com/pkcprotocol/pkc-js/issues/656)
+
 ## [0.3.0](https://github.com/bitsocialnet/evm-contract-challenge/compare/v0.2.1...v0.3.0) (2026-11-27)
 
 ### ⚠ BREAKING CHANGES
