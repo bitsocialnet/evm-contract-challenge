@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import evmContractChallenge, {
-  validateChallengeSettings
-} from "../src/evm-contract-challenge.js";
-import type { CommunityChallengeSetting } from "../src/types.js";
+import evmContractChallenge from "../src/evm-contract-challenge.js";
+import type {
+  ChallengeLog,
+  CommunityChallengeSetting,
+  ValidateChallengeSettingsArgsInput
+} from "../src/types.js";
 import { createLogStub } from "./log-stub.js";
 
 const CONTRACT_ADDRESS = "0xEA81DaB2e0EcBc6B5c4172DE4c22B6Ef6E55Bd8f";
@@ -39,30 +41,43 @@ const buildSettings = (
   };
 };
 
+// Calls the hook the way pkc-js does: through the factory, with the community and the entry's index.
+const validateEntry = (
+  challengeSettings: CommunityChallengeSetting,
+  log: ChallengeLog = createLogStub().log,
+  precedingChallenges: CommunityChallengeSetting[] = []
+): void => {
+  const challengeFile = evmContractChallenge({ challengeSettings, log });
+  if (!challengeFile.validateChallengeSettings) {
+    throw new Error("Expected the challenge file to expose validateChallengeSettings");
+  }
+  challengeFile.validateChallengeSettings({
+    community: {
+      settings: { challenges: [...precedingChallenges, challengeSettings] }
+    } as unknown as ValidateChallengeSettingsArgsInput["community"],
+    challengeIndex: precedingChallenges.length,
+    log
+  });
+};
+
 const validate = (
   overrides: Parameters<typeof buildSettings>[0] = {},
   publicOptions?: string[]
 ): void =>
-  validateChallengeSettings({
-    challengeSettings: buildSettings(overrides, publicOptions),
-    log: createLogStub().log
-  });
+  validateEntry(buildSettings(overrides, publicOptions));
 
 describe("validateChallengeSettings", () => {
   describe("logging", () => {
     it("logs nothing for valid settings", () => {
       const logStub = createLogStub();
-      validateChallengeSettings({ challengeSettings: buildSettings(), log: logStub.log });
+      validateEntry(buildSettings(), logStub.log);
       expect(logStub.lines()).toEqual([]);
     });
 
     it("logs a rejection at error level with the message it throws", () => {
       const logStub = createLogStub();
       expect(() =>
-        validateChallengeSettings({
-          challengeSettings: buildSettings({ condition: "~1000" }),
-          log: logStub.log
-        })
+        validateEntry(buildSettings({ condition: "~1000" }), logStub.log)
       ).toThrow(/option condition must start with/);
       expect(logStub.stub.error).toHaveBeenCalledWith(
         expect.stringMatching(/^Rejected the challenge settings: option condition must start with/)
@@ -73,10 +88,7 @@ describe("validateChallengeSettings", () => {
       const logStub = createLogStub();
       const secretRpcUrl = "ftp://rpc.example/v2/SECRET-KEY";
       expect(() =>
-        validateChallengeSettings({
-          challengeSettings: buildSettings({ rpcUrls: secretRpcUrl }),
-          log: logStub.log
-        })
+        validateEntry(buildSettings({ rpcUrls: secretRpcUrl }), logStub.log)
       ).toThrow(/must use http: or https:/);
       expect(logStub.lines().join("\n")).not.toContain("SECRET-KEY");
       expect(logStub.stub.error).toHaveBeenCalledWith(expect.stringContaining("<rpcUrl>"));
@@ -87,10 +99,7 @@ describe("validateChallengeSettings", () => {
       // The short URL comes first and is valid; the keyed one is rejected and named in the message.
       const rpcUrls = "https://rpc.example,https://rpc.example:bad/SECRET-KEY";
       expect(() =>
-        validateChallengeSettings({
-          challengeSettings: buildSettings({ rpcUrls }),
-          log: logStub.log
-        })
+        validateEntry(buildSettings({ rpcUrls }), logStub.log)
       ).toThrow(/not a valid URL/);
       expect(logStub.lines().join("\n")).not.toContain("SECRET-KEY");
     });
@@ -105,6 +114,15 @@ describe("validateChallengeSettings", () => {
     expect(typeof challengeFile.validateChallengeSettings).toBe("function");
   });
 
+  it("validates the entry at its own index, not the first one", () => {
+    const question = { name: "question", options: { question: "1+1?", answer: "2" } };
+
+    expect(() => validateEntry(buildSettings(), undefined, [question])).not.toThrow();
+    expect(() =>
+      validateEntry(buildSettings({ condition: "~1000" }), undefined, [buildSettings()])
+    ).toThrow(/option condition must start with/);
+  });
+
   it("accepts a valid settings entry", () => {
     expect(() => validate()).not.toThrow();
   });
@@ -113,10 +131,7 @@ describe("validateChallengeSettings", () => {
     // Core rejects missing required options before this hook is reached, so it must not double up on
     // that and must not crash on the empty case.
     expect(() =>
-      validateChallengeSettings({
-        challengeSettings: { name: "@bitsocial/evm-contract-challenge" },
-        log: createLogStub().log
-      })
+      validateEntry({ name: "@bitsocial/evm-contract-challenge" })
     ).not.toThrow();
   });
 

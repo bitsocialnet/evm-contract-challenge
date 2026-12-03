@@ -2,7 +2,6 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { mainnet, polygon } from "viem/chains";
 import {
   _clearViemClientCache,
-  createEnsViemClient,
   createViemClient,
   getChainFromTicker
 } from "../src/evm-contract-challenge.js";
@@ -11,7 +10,6 @@ import {
 // viem builds: every other test mocks createPublicClient away, so an unusable client looked fine.
 
 const MAINNET_RPC = "https://eth.example";
-const POLYGON_RPC = "https://polygon.example";
 
 beforeEach(() => {
   _clearViemClientCache();
@@ -127,33 +125,5 @@ describe("createViemClient", () => {
     expect(createViemClient(MAINNET_RPC, "eth")).not.toBe(
       createViemClient("https://other.example", "eth")
     );
-  });
-});
-
-describe("createEnsViemClient", () => {
-  // ENS lives on Ethereum mainnet. Without an explicit chain viem refuses the lookup outright with
-  // "client chain not configured. universalResolverAddress is required", which is why the ENS branch
-  // of the challenge could never succeed.
-  it("always resolves against mainnet", () => {
-    expect(createEnsViemClient(MAINNET_RPC, "eth").chain?.id).toBe(mainnet.id);
-    expect(createEnsViemClient(POLYGON_RPC, "matic").chain?.id).toBe(mainnet.id);
-    expect(createEnsViemClient(undefined, "notachain").chain?.id).toBe(mainnet.id);
-  });
-
-  it("reuses the community's rpcUrls when they already point at mainnet", () => {
-    expect(createEnsViemClient(MAINNET_RPC, "eth").transport.url).toBe(MAINNET_RPC);
-  });
-
-  it("does not send mainnet ENS lookups to another chain's rpcUrls", () => {
-    const client = createEnsViemClient(POLYGON_RPC, "matic");
-
-    expect(client.transport.url).not.toBe(POLYGON_RPC);
-    expect(client.transport.url).toBeTruthy();
-  });
-
-  // Unlike createViemClient, this one never throws for an unmapped ticker: mainnet always has a
-  // built-in RPC, so there is always something to fall back to.
-  it("builds a client for an unknown ticker rather than throwing", () => {
-    expect(createEnsViemClient(undefined, "notachain").transport.url).toBeTruthy();
   });
 });

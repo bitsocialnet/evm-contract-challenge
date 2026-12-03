@@ -43,12 +43,12 @@
     "viem": "2.55.19"
   },
   "peerDependencies": {
-    "@pkcprotocol/pkc-js": ">=0.0.165"
+    "@pkcprotocol/pkc-js": ">=0.0.171"
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.2",
     "@commitlint/config-conventional": "21.2.2",
-    "@pkcprotocol/pkc-js": "0.0.165",
+    "@pkcprotocol/pkc-js": "0.0.171",
     "@release-it/conventional-changelog": "12.0.0",
     "@types/node": "25.3.5",
     "commitizen": "4.3.2",
