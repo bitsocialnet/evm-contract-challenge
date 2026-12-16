@@ -7,7 +7,7 @@ import type {
 } from "../src/types.js";
 import { createLogStub } from "./log-stub.js";
 
-const CONTRACT_ADDRESS = "0xEA81DaB2e0EcBc6B5c4172DE4c22B6Ef6E55Bd8f";
+const CONTRACT_ADDRESS = "0xB50cea4c109dc223A10d44c14f521CaeD91DaB5A";
 const BALANCE_ABI_JSON =
   '{"constant":true,"inputs":[{"internalType":"address","name":"account","type":"address"}],"name":"balanceOf","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"payable":false,"stateMutability":"view","type":"function"}';
 
@@ -256,7 +256,7 @@ describe("validateChallengeSettings", () => {
       // Checksum casing is not what makes an address usable, and an owner pasting from a block
       // explorer should not have an edit rejected over it.
       expect(() =>
-        validate({ address: "0xEA81DAB2e0EcBc6B5c4172DE4c22B6Ef6E55Bd8f" })
+        validate({ address: "0xB50CEa4c109dc223A10d44c14f521CaeD91DaB5A" })
       ).not.toThrow();
     });
   });

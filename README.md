@@ -54,7 +54,7 @@ Edit your community to use the challenge:
 bitsocial community edit your-community.bso \
   '--settings.challenges[0].name' @bitsocial/evm-contract-challenge \
   '--settings.challenges[0].options.chainTicker' eth \
-  '--settings.challenges[0].options.address' '0xEA81DaB2e0EcBc6B5c4172DE4c22B6Ef6E55Bd8f' \
+  '--settings.challenges[0].options.address' '0xB50cea4c109dc223A10d44c14f521CaeD91DaB5A' \
   '--settings.challenges[0].options.abi' '{"constant":true,"inputs":[{"internalType":"address","name":"account","type":"address"}],"name":"balanceOf","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"payable":false,"stateMutability":"view","type":"function"}' \
   '--settings.challenges[0].options.condition' '>10000000000000000000' \
   '--settings.challenges[0].options.error' 'You need at least 10 Bitsocial tokens to post.'
@@ -86,7 +86,7 @@ await community.edit({
         name: "@bitsocial/evm-contract-challenge",
         options: {
           chainTicker: "eth",
-          address: "0xEA81DaB2e0EcBc6B5c4172DE4c22B6Ef6E55Bd8f",
+          address: "0xB50cea4c109dc223A10d44c14f521CaeD91DaB5A",
           abi: '{"constant":true,"inputs":[{"internalType":"address","name":"account","type":"address"}],"name":"balanceOf","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"payable":false,"stateMutability":"view","type":"function"}',
           condition: ">10000000000000000000",
           error: "You need at least 10 Bitsocial tokens to post."
@@ -122,7 +122,7 @@ await community.edit({
         name: "@bitsocial/evm-contract-challenge",
         options: {
           chainTicker: "eth",
-          address: "0xEA81DaB2e0EcBc6B5c4172DE4c22B6Ef6E55Bd8f",
+          address: "0xB50cea4c109dc223A10d44c14f521CaeD91DaB5A",
           abi: '{"constant":true,"inputs":[{"internalType":"address","name":"account","type":"address"}],"name":"balanceOf","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"payable":false,"stateMutability":"view","type":"function"}',
           condition: ">10000000000000000000",
           error: "You need at least 10 Bitsocial tokens to post."
@@ -155,7 +155,7 @@ Each example uses a read-only contract function that takes a single `address` ar
 
 | Description | `chainTicker` | `address` | ABI | `condition` |
 |---|---|---|---|---|
-| At least 10 Bitsocial (BSO) tokens | `eth` | `0xEA81DaB2e0EcBc6B5c4172DE4c22B6Ef6E55Bd8f` | [`balanceOf`](#balanceof-abi) | `>10000000000000000000` |
+| At least 10 Bitsocial (BSO) tokens | `eth` | `0xB50cea4c109dc223A10d44c14f521CaeD91DaB5A` | [`balanceOf`](#balanceof-abi) | `>10000000000000000000` |
 | Minimum 10 USDC | `eth` | `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` | [`balanceOf`](#balanceof-abi) | `>10000000` |
 | Any WETH balance | `eth` | `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` | [`balanceOf`](#balanceof-abi) | `>0` |
 | Gitcoin Passport score above 20 (proof of personhood) | `op` | `0xd6c51bB9E23bD7f1fEa22A3F2f85E3BFC8338Cb0` | [`getScore`](#getscore-abi) | `>200000` |

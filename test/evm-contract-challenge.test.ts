@@ -46,7 +46,7 @@ let currentMockClient: MockViemClient;
 const createPublicClientArgs: Array<{ chain?: { id: number } }> = [];
 
 const CONTRACT_ADDRESS =
-  "0xEA81DaB2e0EcBc6B5c4172DE4c22B6Ef6E55Bd8f" as const;
+  "0xB50cea4c109dc223A10d44c14f521CaeD91DaB5A" as const;
 const TOKEN_ADDRESS =
   "0x890a2e81836e0E76e0F49995e6b51ca6ce6F39ED" as const;
 const BALANCE_ABI_JSON =
