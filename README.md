@@ -208,7 +208,7 @@ bitsocial community edit your-community.bso --jsonFile challenges.json
 **How the two entries combine.** By default an author must pass every challenge. `exclude: [{ "challenges": [n] }]` waives an entry when the challenge at index `n` succeeds, so with both entries pointing at each other, passing either one is enough:
 
 - A pass holder is accepted at once and the captcha is never created.
-- Anyone else gets the captcha, and is accepted if they solve it. This includes a holder whose pass has expired, or whose balance could not be read because the RPC endpoint failed.
+- Anyone else gets the captcha, and is accepted if they solve it. This includes a holder whose pass has expired, or whose balance could not be read because the RPC endpoint failed. It also includes an author whose wallet entry is invalid: the `exclude` rule waives the outright rejection described under [Wallet proofs](#wallet-proofs), so with this setup such a publication is accepted once the captcha is solved.
 
 Three things to get right:
 
