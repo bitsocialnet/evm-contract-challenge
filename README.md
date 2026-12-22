@@ -161,8 +161,70 @@ Each example uses a read-only contract function that takes a single `address` ar
 | Gitcoin Passport score above 20 (proof of personhood) | `op` | `0xd6c51bB9E23bD7f1fEa22A3F2f85E3BFC8338Cb0` | [`getScore`](#getscore-abi) | `>200000` |
 | At least 10 MATIC on Polygon | `matic` | `0x0000000000000000000000000000000000001010` | [`balanceOf`](#balanceof-abi) | `>10000000000000000000` |
 | Any stETH balance (Lido staked ETH) | `eth` | `0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84` | [`balanceOf`](#balanceof-abi) | `>0` |
+| A valid [5chan Pass](#5chan-pass-and-seedit-gold) | `eth` | `<5CHAN_PASS_ADDRESS>` | [`balanceOf`](#balanceof-abi) | `>0` |
+| A valid [Seedit Gold](#5chan-pass-and-seedit-gold) | `eth` | `<SEEDIT_GOLD_ADDRESS>` | [`balanceOf`](#balanceof-abi) | `>0` |
 
 > Setting `rpcUrls` is recommended on every chain, including Ethereum mainnet. See [Challenge Options](#challenge-options).
+
+### 5chan Pass and Seedit Gold
+
+5chan Pass and Seedit Gold are two deployments of [MintPass](https://github.com/bitsocialnet/mintpass), a paid, non-transferable pass on Ethereum mainnet that expires. This challenge can let their holders post without a captcha while everyone else still gets one.
+
+The author needs the address that holds the pass in `author.wallets.eth`, with a [wallet proof](#wallet-proofs). The address that paid for the pass does not matter.
+
+Save this as `challenges.json`. It is for a 5chan Pass; for Seedit Gold, use `<SEEDIT_GOLD_ADDRESS>` and change the error message. `text-math` stands for the captcha your community already uses: keep your own entry there, with its options.
+
+```json
+{
+  "settings": {
+    "challenges": [
+      {
+        "name": "@bitsocial/evm-contract-challenge",
+        "options": {
+          "chainTicker": "eth",
+          "address": "<5CHAN_PASS_ADDRESS>",
+          "abi": "{\"constant\":true,\"inputs\":[{\"internalType\":\"address\",\"name\":\"account\",\"type\":\"address\"}],\"name\":\"balanceOf\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"payable\":false,\"stateMutability\":\"view\",\"type\":\"function\"}",
+          "condition": ">0",
+          "error": "You need a valid 5chan Pass to post without a captcha."
+        },
+        "publicOptions": ["chainTicker", "address", "abi", "condition", "error"],
+        "exclude": [{ "challenges": [1] }]
+      },
+      {
+        "name": "text-math",
+        "exclude": [{ "challenges": [0] }]
+      }
+    ]
+  }
+}
+```
+
+```bash
+bitsocial community edit your-community.bso --jsonFile challenges.json
+```
+
+`--jsonFile` replaces the whole `settings.challenges` list, so the file must contain every challenge the community should keep. The flag form is the one shown under [Install](#with-bitsocial-cli). [`rpcUrls`](#when-rpcurls-is-required) is recommended here too.
+
+**How the two entries combine.** By default an author must pass every challenge. `exclude: [{ "challenges": [n] }]` waives an entry when the challenge at index `n` succeeds, so with both entries pointing at each other, passing either one is enough:
+
+- A pass holder is accepted at once and the captcha is never created.
+- Anyone else gets the captcha, and is accepted if they solve it. This includes a holder whose pass has expired, or whose balance could not be read because the RPC endpoint failed.
+
+Three things to get right:
+
+- Both `exclude` rules are needed. Without the one on the pass entry, everyone without a pass is rejected.
+- If the captcha entry has other `exclude` rules, for example for moderators, copy them to the pass entry as well. Otherwise those authors skip the captcha and are then rejected for having no pass.
+- The numbers are positions in the list. Update them, in every entry, when you add or move a challenge. Keep the pass entry before the captcha: the other order gives the same result, but creates a captcha for holders too.
+
+This is the behavior of `exclude.challenges` in pkc-js 0.0.194 (`src/runtime/node/community/challenges/index.ts` and `exclude/exclude.ts`).
+
+**At expiry.** A MintPass `balanceOf` returns `1` while the pass is valid and `0` from its expiry time on, so `>0` needs no other setting. The challenge reads the contract for every publication and caches no result, so an expired pass stops counting from the first block at or after its expiry. The author then gets the captcha again. Renewing the pass for the same address makes it count again, with the same wallet proof.
+
+`test/mintpass-anvil.test.ts` checks these contract settings against the compiled MintPass on a local [anvil](https://getfoundry.sh/anvil/overview) chain. It is skipped unless you point it at the artifacts of a compiled MintPass checkout:
+
+```bash
+MINTPASS_ARTIFACTS_DIR=/path/to/mintpass/artifacts npx vitest run test/mintpass-anvil.test.ts
+```
 
 ## Challenge Options
 
