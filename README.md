@@ -161,8 +161,8 @@ Each example uses a read-only contract function that takes a single `address` ar
 | Gitcoin Passport score above 20 (proof of personhood) | `op` | `0xd6c51bB9E23bD7f1fEa22A3F2f85E3BFC8338Cb0` | [`getScore`](#getscore-abi) | `>200000` |
 | At least 10 MATIC on Polygon | `matic` | `0x0000000000000000000000000000000000001010` | [`balanceOf`](#balanceof-abi) | `>10000000000000000000` |
 | Any stETH balance (Lido staked ETH) | `eth` | `0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84` | [`balanceOf`](#balanceof-abi) | `>0` |
-| A valid [5chan Pass](#5chan-pass-and-seedit-gold) | `eth` | `<5CHAN_PASS_ADDRESS>` | [`balanceOf`](#balanceof-abi) | `>0` |
-| A valid [Seedit Gold](#5chan-pass-and-seedit-gold) | `eth` | `<SEEDIT_GOLD_ADDRESS>` | [`balanceOf`](#balanceof-abi) | `>0` |
+| A valid [5chan Pass](#5chan-pass-and-seedit-gold) | `eth` | `0x4BA3284235410C21cb61132f60d3c1d617355eeF` | [`balanceOf`](#balanceof-abi) | `>0` |
+| A valid [Seedit Gold](#5chan-pass-and-seedit-gold) | `eth` | `0x87e63A5115cC95c8cd9b94819140c58F5469FF35` | [`balanceOf`](#balanceof-abi) | `>0` |
 
 > Setting `rpcUrls` is recommended on every chain, including Ethereum mainnet. See [Challenge Options](#challenge-options).
 
@@ -172,7 +172,7 @@ Each example uses a read-only contract function that takes a single `address` ar
 
 The author needs the address that holds the pass in `author.wallets.eth`, with a [wallet proof](#wallet-proofs). The address that paid for the pass does not matter.
 
-Save this as `challenges.json`. It is for a 5chan Pass; for Seedit Gold, use `<SEEDIT_GOLD_ADDRESS>` and change the error message. `text-math` stands for the captcha your community already uses: keep your own entry there, with its options.
+Save this as `challenges.json`. It is for a 5chan Pass; for Seedit Gold, use `0x87e63A5115cC95c8cd9b94819140c58F5469FF35` and change the error message. `text-math` stands for the captcha your community already uses: keep your own entry there, with its options.
 
 ```json
 {
@@ -182,7 +182,7 @@ Save this as `challenges.json`. It is for a 5chan Pass; for Seedit Gold, use `<S
         "name": "@bitsocial/evm-contract-challenge",
         "options": {
           "chainTicker": "eth",
-          "address": "<5CHAN_PASS_ADDRESS>",
+          "address": "0x4BA3284235410C21cb61132f60d3c1d617355eeF",
           "abi": "{\"constant\":true,\"inputs\":[{\"internalType\":\"address\",\"name\":\"account\",\"type\":\"address\"}],\"name\":\"balanceOf\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"payable\":false,\"stateMutability\":\"view\",\"type\":\"function\"}",
           "condition": ">0",
           "error": "You need a valid 5chan Pass to post without a captcha."
